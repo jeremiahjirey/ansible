@@ -1,3 +1,5 @@
+#Basic Lab
+
 AWSTemplateFormatVersion: '2010-09-09'
 Description: Infrastruktur Lab Ansible (VPC + 1 Master & 2 Target Nodes Amazon Linux 2023)
 
