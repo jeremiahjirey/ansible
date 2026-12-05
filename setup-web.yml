@@ -1,26 +1,22 @@
-#First Playbook Training
-
 ---
-- name: Konfigurasi Web Server Nginx di Amazon Linux 2023
+- name: Deploy Nginx di Amazon Linux 2023
   hosts: webservers
   become: yes
 
   tasks:
-    - name: Pastikan paket Nginx terinstal
+    - name: Instal Nginx
       ansible.builtin.dnf:
         name: nginx
         state: present
 
-    - name: Deploy halaman index dinamis dari template Jinja2
+    - name: Render template halaman index
       ansible.builtin.template:
-        src: templates/index.html.j2
+        src: ../templates/index.html.j2
         dest: /usr/share/nginx/html/index.html
-        owner: root
-        group: root
         mode: '0644'
       notify: Reload Nginx
 
-    - name: Pastikan service Nginx berjalan dan aktif saat boot
+    - name: Pastikan Nginx aktif dan berjalan
       ansible.builtin.service:
         name: nginx
         state: started
