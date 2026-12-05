@@ -1,0 +1,4 @@
+---
+http_port: 80
+app_env: "Production-Lab"
+admin_email: "sysadmin@lab.local"
