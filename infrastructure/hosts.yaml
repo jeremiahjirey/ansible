@@ -1,0 +1,188 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Infrastruktur Lab Ansible (VPC + 1 Master & 2 Target Nodes Amazon Linux 2023)
+
+Parameters:
+  KeyName:
+    Description: Nama EC2 Key Pair yang sudah ada di region AWS kamu untuk akses SSH
+    Type: AWS::EC2::KeyPair::KeyName
+
+  AllowedSSHCIDR:
+    Description: Rentang IP yang diizinkan SSH ke instance (disarankan IP publik kamu/32)
+    Type: String
+    Default: 0.0.0.0/0
+
+  InstanceType:
+    Description: Tipe instance EC2 untuk lab (t3.micro masuk Free Tier di sebagian besar region)
+    Type: String
+    Default: t3.micro
+    AllowedValues:
+      - t3.micro
+      - t3.small
+      - t2.micro
+
+  LatestAmiId:
+    Description: Otomatis mengambil AMI Amazon Linux 2023 terbaru dari AWS SSM Parameter Store
+    Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
+    Default: /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64
+
+Resources:
+  # ==================== NETWORKING ====================
+  AnsibleVPC:
+    Type: AWS::EC2::VPC
+    Properties:
+      CidrBlock: 10.0.0.0/16
+      EnableDnsSupport: true
+      EnableDnsHostnames: true
+      Tags:
+        - Key: Name
+          Value: ansible-lab-vpc
+
+  InternetGateway:
+    Type: AWS::EC2::InternetGateway
+    Properties:
+      Tags:
+        - Key: Name
+          Value: ansible-lab-igw
+
+  VPCGatewayAttachment:
+    Type: AWS::EC2::VPCGatewayAttachment
+    Properties:
+      VpcId: !Ref AnsibleVPC
+      InternetGatewayId: !Ref InternetGateway
+
+  PublicSubnet:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref AnsibleVPC
+      CidrBlock: 10.0.1.0/24
+      MapPublicIpOnLaunch: true
+      AvailabilityZone: !Select [0, !GetAZs '']
+      Tags:
+        - Key: Name
+          Value: ansible-lab-public-subnet
+
+  PublicRouteTable:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref AnsibleVPC
+      Tags:
+        - Key: Name
+          Value: ansible-lab-public-rt
+
+  DefaultPublicRoute:
+    Type: AWS::EC2::Route
+    DependsOn: VPCGatewayAttachment
+    Properties:
+      RouteTableId: !Ref PublicRouteTable
+      DestinationCidrBlock: 0.0.0.0/0
+      GatewayId: !Ref InternetGateway
+
+  PublicSubnetRouteTableAssociation:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref PublicSubnet
+      RouteTableId: !Ref PublicRouteTable
+
+  # ==================== SECURITY GROUP ====================
+  AnsibleLabSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Izinkan SSH eksternal dan komunikasi penuh antar-node lab
+      VpcId: !Ref AnsibleVPC
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 22
+          ToPort: 22
+          CidrIp: !Ref AllowedSSHCIDR
+          Description: Akses SSH dari luar
+        - IpProtocol: tcp
+          FromPort: 80
+          ToPort: 80
+          CidrIp: 0.0.0.0/0
+          Description: Akses HTTP untuk testing web server Ansible
+      Tags:
+        - Key: Name
+          Value: ansible-lab-sg
+
+  InternalClusterIngress:
+    Type: AWS::EC2::SecurityGroupIngress
+    Properties:
+      GroupId: !Ref AnsibleLabSecurityGroup
+      IpProtocol: -1
+      SourceSecurityGroupId: !Ref AnsibleLabSecurityGroup
+      Description: Izinkan semua trafik internal antar Master dan Target Nodes
+
+  # ==================== EC2 INSTANCES ====================
+  AnsibleMasterNode:
+    Type: AWS::EC2::Instance
+    Properties:
+      InstanceType: !Ref InstanceType
+      ImageId: !Ref LatestAmiId
+      KeyName: !Ref KeyName
+      SubnetId: !Ref PublicSubnet
+      SecurityGroupIds:
+        - !Ref AnsibleLabSecurityGroup
+      UserData:
+        Fn::Base64: !Sub |
+          #!/bin/bash
+          dnf update -y
+          dnf install -y ansible-core
+          hostnamectl set-hostname ansible-master
+      Tags:
+        - Key: Name
+          Value: ansible-master
+        - Key: Role
+          Value: control-node
+
+  AnsibleTargetNode1:
+    Type: AWS::EC2::Instance
+    Properties:
+      InstanceType: !Ref InstanceType
+      ImageId: !Ref LatestAmiId
+      KeyName: !Ref KeyName
+      SubnetId: !Ref PublicSubnet
+      SecurityGroupIds:
+        - !Ref AnsibleLabSecurityGroup
+      UserData:
+        Fn::Base64: !Sub |
+          #!/bin/bash
+          dnf update -y
+          hostnamectl set-hostname ansible-target-1
+      Tags:
+        - Key: Name
+          Value: ansible-target-1
+        - Key: Role
+          Value: managed-node
+
+  AnsibleTargetNode2:
+    Type: AWS::EC2::Instance
+    Properties:
+      InstanceType: !Ref InstanceType
+      ImageId: !Ref LatestAmiId
+      KeyName: !Ref KeyName
+      SubnetId: !Ref PublicSubnet
+      SecurityGroupIds:
+        - !Ref AnsibleLabSecurityGroup
+      UserData:
+        Fn::Base64: !Sub |
+          #!/bin/bash
+          dnf update -y
+          hostnamectl set-hostname ansible-target-2
+      Tags:
+        - Key: Name
+          Value: ansible-target-2
+        - Key: Role
+          Value: managed-node
+
+Outputs:
+  MasterPublicIP:
+    Description: IP Publik Master Node (SSH ke sini)
+    Value: !GetAtt AnsibleMasterNode.PublicIp
+
+  Target1PrivateIP:
+    Description: IP Privat Target Node 1 (masukkan ke inventory Ansible)
+    Value: !GetAtt AnsibleTargetNode1.PrivateIp
+
+  Target2PrivateIP:
+    Description: IP Privat Target Node 2 (masukkan ke inventory Ansible)
+    Value: !GetAtt AnsibleTargetNode2.PrivateIp
