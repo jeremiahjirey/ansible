@@ -1,0 +1,9 @@
+<!DOCTYPE html>
+<html>
+<head><title>Server {{ ansible_hostname }}</title></head>
+<body>
+  <h1>Halo dari {{ ansible_hostname }}</h1>
+  <p>IP Privat: {{ ansible_default_ipv4.address }}</p>
+  <p>Environment: {{ app_env }} | Kontak: {{ admin_email }}</p>
+</body>
+</html>
